@@ -3,15 +3,17 @@ import os
 from document_loader import load_and_split_documents
 from faiss_vector_store import create_vectorstore, retrieve_relevant_docs
 from llm_handler import get_llm, generate_rag_response, generate_pure_llm_response
-from database import init_db, SessionLocal, User, ChatMessage, hash_password, verify_password
+from database import init_db, SessionLocal, hash_password, verify_password, engine  # Add engine
+from models import User, ChatHistory, Base
 from private_chat import toggle_private_chat
 from dotenv import load_dotenv
 
 # Load environment variables
 load_dotenv()
 
-# Initialize database
+# Initialize database and create tables
 init_db()
+Base.metadata.create_all(bind=engine)  # Use imported engine
 
 # Initialize session states
 if 'logged_in' not in st.session_state:
@@ -31,7 +33,7 @@ if 'gemini_api_key' not in st.session_state:
 if 'hf_api_key' not in st.session_state:
     st.session_state.hf_api_key = os.getenv("HF_API_KEY")
 
-# Inject Tailwind CSS (unchanged)
+# Inject Tailwind CSS
 st.markdown("""
     <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
     <style>
@@ -49,22 +51,22 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-# Helper functions (unchanged)
+# Helper functions
 def load_user_messages(user_id):
     db = SessionLocal()
-    messages = db.query(ChatMessage).filter(ChatMessage.user_id == user_id).order_by(ChatMessage.timestamp).all()
+    messages = db.query(ChatHistory).filter(ChatHistory.user_id == user_id).all()
     db.close()
-    return [{"role": msg.role, "content": msg.content} for msg in messages]
+    return [{"role": "user" if msg.messages.startswith("user:") else "assistant", "content": msg.messages.split(":", 1)[1].strip()} for msg in messages]
 
 def save_message(user_id, role, content):
     if not st.session_state.private_mode:
         db = SessionLocal()
-        new_msg = ChatMessage(user_id=user_id, role=role, content=content)
+        new_msg = ChatHistory(user_id=user_id, messages=f"{role}: {content}")
         db.add(new_msg)
         db.commit()
         db.close()
 
-# Authentication (unchanged)
+# Authentication
 if not st.session_state.logged_in:
     st.markdown('<div class="chat-container">', unsafe_allow_html=True)
     st.markdown('<div class="chat-header"><h1 class="text-3xl font-bold">Techjays - Login/Register</h1></div>', unsafe_allow_html=True)
@@ -112,7 +114,7 @@ else:
     st.markdown('<div class="chat-container">', unsafe_allow_html=True)
     st.markdown('<div class="chat-header"><h1 class="text-3xl font-bold">Techjays</h1></div>', unsafe_allow_html=True)
 
-    # Sidebar for chat history (unchanged)
+    # Sidebar for chat history
     with st.sidebar.container():
         st.markdown('<div class="sidebar">', unsafe_allow_html=True)
         st.markdown('<h2 class="text-lg font-bold text-gray-800">Chat History</h2>', unsafe_allow_html=True)
@@ -132,7 +134,7 @@ else:
             st.rerun()
         st.markdown('</div>', unsafe_allow_html=True)
 
-    # PDF uploader (unchanged)
+    # PDF uploader
     st.markdown('<div class="file-uploader">', unsafe_allow_html=True)
     st.markdown('<h2 class="text-lg font-bold text-gray-800">Upload PDFs</h2>', unsafe_allow_html=True)
     uploaded_files = st.file_uploader("Upload PDFs", type="pdf", accept_multiple_files=True)
@@ -142,21 +144,21 @@ else:
         st.success("PDFs processed and FAISS vector store created!")
     st.markdown('</div>', unsafe_allow_html=True)
 
-    # Private chat toggle (unchanged)
+    # Private chat toggle
     toggle_private_chat()
 
-    # Control bar (unchanged)
+    # Control bar
     st.markdown('<div class="control-bar">', unsafe_allow_html=True)
     if st.button("Clear Chat History"):
         db = SessionLocal()
-        db.query(ChatMessage).filter(ChatMessage.user_id == st.session_state.user_id).delete()
+        db.query(ChatHistory).filter(ChatHistory.user_id == st.session_state.user_id).delete()
         db.commit()
         db.close()
         st.session_state.faiss_vectorstore = None
         st.success("Chat history and vector store cleared!")
     st.markdown('</div>', unsafe_allow_html=True)
 
-    # Display conversation history (unchanged)
+    # Display conversation history
     st.markdown('<div class="chat-history">', unsafe_allow_html=True)
     messages_to_display = st.session_state.messages if st.session_state.private_mode else load_user_messages(st.session_state.user_id)
     for msg in messages_to_display:
@@ -166,7 +168,7 @@ else:
             st.markdown(f'<div class="chat-message-assistant"><strong>AI:</strong> {msg["content"]}</div>', unsafe_allow_html=True)
     st.markdown('</div>', unsafe_allow_html=True)
 
-    # Chat input (unchanged)
+    # Chat input
     user_input = st.chat_input("Type your message here...", key="chat_input")
     if user_input:
         if st.session_state.private_mode:

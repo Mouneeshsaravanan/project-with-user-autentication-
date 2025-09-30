@@ -8,7 +8,7 @@ def get_llm(gemini_api_key, hf_api_key=None):
     try:
         if gemini_api_key:
             llm = ChatGoogleGenerativeAI(
-                model="gemini-1.5-flash",
+                model="gemini-2.5-flash",
                 google_api_key=gemini_api_key
             )
             llm.invoke("Test")  # Test call to verify connectivity
